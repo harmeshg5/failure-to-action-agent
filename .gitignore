@@ -1,0 +1,30 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+.chromadb/
+.vscode/
+extra_work/
+
+# Python virtual environments
+.venv/
+.venv312/
+venv/
+
+# Python cache
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Environment variables and secrets
+.env
+.env.*
+
+# ChromaDB local database
+.chromadb/
+
+# IDE settings
+.vscode/
+
+# Streamlit
+.streamlit/secrets.toml
