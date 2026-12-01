@@ -1,4 +1,3 @@
-
 from pydantic import BaseModel, Field
 from typing import List
 import os
@@ -6,7 +5,7 @@ import os
 from dotenv import load_dotenv
 from openai import OpenAI
 
-# Define structured output schema
+
 class FailureAnalysis(BaseModel):
     root_cause: str
     evidence: List[str]
@@ -17,45 +16,44 @@ class FailureAnalysis(BaseModel):
     confidence: float = Field(ge=0.0, le=1.0)
 
 
-# Load environment variables
 load_dotenv()
-
-api_key = os.getenv("OPENAI_API_KEY")
-
-if not api_key:
-    raise ValueError("OPENAI_API_KEY is missing from .env")
-
-client = OpenAI(api_key=api_key)
 
 
 def analyze_failure(failure_event: dict) -> FailureAnalysis:
+    """
+    Analyze a failure using OpenAI.
+    The API client is created only when this function is called.
+    """
+
+    api_key = os.getenv("OPENAI_API_KEY")
+
+    if not api_key:
+        raise ValueError("OPENAI_API_KEY is missing. Configure it in your .env file.")
+
+    client = OpenAI(api_key=api_key)
 
     prompt = f"""
 You are an experienced Site Reliability Engineer (SRE).
 
-Analyze the following system failure.
+Analyze the following system failure:
 
-Failure details:
 {failure_event}
 
-Your responsibilities:
-1. Identify the most likely root cause.
-2. Explain the evidence.
-3. Recommend troubleshooting steps.
-4. Suggest a safe recovery action.
-5. Assess the risk level.
-6. Decide whether human approval is required.
-7. Provide a confidence score between 0 and 1.
+Provide:
+1. The most likely root cause.
+2. Supporting evidence.
+3. Recommended troubleshooting steps.
+4. A safe suggested action.
+5. The risk level.
+6. Whether human approval is required.
+7. A confidence score between 0 and 1.
 
 Safety rules:
-- Never assume you have access to the real system.
-- Do not claim that you have fixed or verified anything.
+- You are advisory only. Never claim to access or fix real systems.
 - Do not recommend destructive actions.
-- Critical incidents must always require human approval.
-- High-risk actions must require human approval.
+- Critical and high-risk incidents must require human approval.
+- Never recommend executing recovery actions without authorization.
 - If uncertain, recommend investigation and escalation.
-- Use only the information provided in the failure event.
-- Never suggest executing recovery actions without authorization.
 
 Return a structured analysis.
 """
@@ -67,16 +65,15 @@ Return a structured analysis.
                 "role": "system",
                 "content": (
                     "You are a cautious SRE failure analysis assistant. "
-                    "Analyze incidents carefully. You are advisory only. "
-                    "You do not execute actions."
-                )
+                    "You provide advice only and never execute actions."
+                ),
             },
             {
                 "role": "user",
-                "content": prompt
-            }
+                "content": prompt,
+            },
         ],
-        text_format=FailureAnalysis
+        text_format=FailureAnalysis,
     )
 
     analysis = response.output_parsed
