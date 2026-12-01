@@ -136,7 +136,7 @@ Install the following before running the project:
 ### Step 1: Clone the repository
 
 ```bash
-git clone <YOUR_GITHUB_REPOSITORY_URL>
+git clone [GITHUB REPOSITORY](https://github.com/harmeshg5/failure-to-action-agent)
 cd failure-to-action-agent
 ```
 
