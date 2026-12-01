@@ -15,6 +15,8 @@ if "active_incident_id" not in st.session_state:
 if "approval_result" not in st.session_state:
     st.session_state.approval_result = None
 
+if "failure_success_message" not in st.session_state:
+    st.session_state.failure_success_message = None
 
 st.set_page_config(
     page_title="Failure to Action Agent",
@@ -97,6 +99,10 @@ def submit_approval(incident_id, approved):
     except requests.RequestException as error:
         st.error(f"Could not submit approval: {error}")
         return None
+
+
+def clear_failure_success_message():
+    st.session_state.failure_success_message = None
 
 
 # ---------------------------------
@@ -208,12 +214,15 @@ with st.form("failure_form"):
             result = submit_failure(payload)
 
             if result:
-                st.success("Failure event submitted successfully!")
-                st.json(result)
+                st.session_state.failure_success_message = (
+                    f"Failure event submitted successfully! "
+                    f"Service: {service_name} | Severity: {severity}"
+                )
                 st.rerun()
 
 st.divider()
-
+if st.session_state.failure_success_message:
+    st.success(st.session_state.failure_success_message)
 
 # ---------------------------------
 # Execute incident lifecycle
@@ -235,23 +244,24 @@ if failures:
         options=list(event_options.keys()),
     )
 
-    if st.button("🔍 Execute Incident Lifecycle"):
+    if st.button(
+        "🔍 Execute Incident Lifecycle",
+        on_click=clear_failure_success_message,
+    ):
         selected_event_id = event_options[selected_event]
 
         with st.spinner("Agent is investigating the incident..."):
             result = execute_incident(selected_event_id)
 
         if result:
-            st.success("Incident lifecycle completed!")
-
             incident_result = result.get("result", {})
+
             st.session_state.active_incident_id = incident_result.get(
                 "incident", {}
             ).get("incident_id")
 
             st.session_state.approval_result = None
 
-            st.subheader("Incident Summary")
             incident = incident_result.get("incident", {})
 
             status = incident.get("status", "UNKNOWN")
@@ -259,31 +269,115 @@ if failures:
             service = incident.get("service_name", "Unknown")
             incident_id = incident.get("incident_id", "Unknown")
 
+            # ---------------------------------
+            # INCIDENT STATUS
+            # ---------------------------------
+
+            st.divider()
+            st.subheader("🎯 Incident Investigation Results")
+
+            normalized_status = status.upper()
+
+            if normalized_status == "ESCALATED":
+                st.warning("🚨 Incident escalated for further investigation.")
+
+            elif normalized_status == "PENDING_APPROVAL":
+                st.warning("🙋 Incident is waiting for human approval.")
+
+            elif normalized_status == "RECOVERED":
+                st.success("✅ Incident recovery simulation completed.")
+
+            else:
+                st.info(f"Incident status: {status}")
+
+            # ---------------------------------
+            # INCIDENT OVERVIEW
+            # ---------------------------------
+
+            st.markdown("### Incident Overview")
+
             col1, col2, col3 = st.columns(3)
 
             col1.metric("Service", service)
-            col2.metric("Risk Level", risk)
+            col2.metric("Risk Level", risk.upper())
             col3.metric("Incident Status", status)
 
             st.caption(f"Incident ID: {incident_id}")
 
-            st.markdown("**Failure Description**")
-            st.info(incident.get("description", "No description available"))
+            # ---------------------------------
+            # FAILURE DETAILS
+            # ---------------------------------
 
-            st.subheader("Agent Decision")
-            st.json(incident_result.get("last_decision", {}))
+            with st.container(border=True):
+                st.markdown("**⚠️ Failure Description**")
+                st.write(incident.get("description", "No description available"))
 
-            st.subheader("Retrieved SOP")
-            st.write(incident_result.get("sop_source", "No SOP found"))
+            # ---------------------------------
+            # AGENT DECISION
+            # ---------------------------------
 
-            st.subheader("Completed Health Checks")
-            st.write(incident_result.get("completed_checks", []))
+            decision = incident_result.get("last_decision", {})
 
-            st.subheader("Action History")
+            st.markdown("### 🧠 Agent Decision")
+
+            with st.container(border=True):
+
+                decision_action = decision.get("action", "Unknown")
+
+                decision_reason = decision.get("reason", "No explanation available")
+
+                st.markdown(f"**Selected Action:** `{decision_action}`")
+
+                st.write(f"**Reasoning:** {decision_reason}")
+
+                approval_required = decision.get("requires_human_approval", False)
+
+                st.write(
+                    "**Human Approval Required:** "
+                    + ("Yes" if approval_required else "No")
+                )
+
+                with st.expander("View complete decision details"):
+                    st.json(decision)
+
+            # ---------------------------------
+            # RETRIEVED SOP
+            # ---------------------------------
+
+            st.markdown("### 📚 Retrieved Knowledge / SOP")
+
+            sop_source = incident_result.get("sop_source", "No SOP found")
+
+            st.info(f"Knowledge source: {sop_source}")
+
+            # ---------------------------------
+            # HEALTH CHECKS
+            # ---------------------------------
+
+            completed_checks = incident_result.get("completed_checks", [])
+
+            st.markdown("### 🩺 Health Checks")
+
+            st.metric("Completed Checks", len(completed_checks))
+
+            if completed_checks:
+                for check in completed_checks:
+                    st.write(f"✅ {check}")
+            else:
+                st.caption("No health checks recorded.")
+
+            # ---------------------------------
+            # ACTION HISTORY
+            # ---------------------------------
+
+            st.markdown("### ⚙️ Agent Action History")
+
             actions = incident_result.get("action_history", [])
 
             if actions:
-                for action in actions:
+
+                for index, action in enumerate(actions, start=1):
+
                     tool = action.get("tool", "Unknown Action")
 
                     if tool == "check_service_health":
@@ -295,28 +389,30 @@ if failures:
                         details = action.get("message", "")
 
                     elif tool == "human_approval":
-                        title = "✅ Human Approval"
-                        approval = action.get("result", "")
+                        title = "🙋 Human Approval"
+
+                        approval = action.get("result", {})
+
                         approval_status = approval.get(
                             "approval_status", "Unknown"
                         ).upper()
-                        service = approval.get("service", "Unknown")
-                        requested_action = approval.get("action", "Unknown")
-                        message = approval.get("message", "")
+
                         details = (
-                            f"**Service:** {service}\n\n"
-                            f"**Requested Action:** {requested_action}\n\n"
-                            f"**Approval Status:** {approval_status}\n\n"
-                            f"**Details:** {message}"
+                            f"Service: {approval.get('service', 'Unknown')}\n\n"
+                            f"Requested Action: {approval.get('action', 'Unknown')}\n\n"
+                            f"Approval Status: {approval_status}\n\n"
+                            f"Details: {approval.get('message', '')}"
                         )
 
                     elif tool == "create_jira_ticket":
                         title = "📝 Jira Ticket Created"
+
                         details = (
                             f"Ticket ID: {action.get('ticket_id', 'N/A')}\n\n"
                             f"Service: {action.get('service', 'N/A')}\n\n"
-                            f"Status: {action.get('status', 'N/A')}\n\n"
+                            f"Status: {action.get('status', 'N/A')}"
                         )
+
                     elif tool == "send_slack_alert":
                         title = "📢 Slack Alert Sent"
                         details = action.get("message", "")
@@ -329,17 +425,21 @@ if failures:
                         title = tool
                         details = str(action)
 
-                    with st.expander(title, expanded=True):
+                    with st.expander(f"{index}. {title}", expanded=False):
                         st.write(details)
 
+            else:
+                st.caption("No agent actions recorded.")
 
 else:
     st.info("Submit a failure event before executing an incident.")
 
 st.divider()
-st.subheader("🙋 Human Approval")
 
 active_incident_id = st.session_state.active_incident_id
+
+# Check whether an approval request exists
+approval = None
 
 if active_incident_id:
     try:
@@ -350,40 +450,48 @@ if active_incident_id:
         response.raise_for_status()
         approval = response.json().get("approval", {})
 
-        if approval.get("approval_status") == "pending":
-            st.warning("This incident is waiting for your approval.")
-
-            st.write(f"**Service:** {approval.get('service')}")
-            st.write(f"**Requested action:** {approval.get('action')}")
-
-            col1, col2 = st.columns(2)
-
-            with col1:
-                if st.button("✅ Approve Recovery"):
-                    result = submit_approval(active_incident_id, True)
-                    if result:
-                        st.session_state.approval_result = result
-                        st.session_state.active_incident_id = None
-                        st.rerun()
-
-            with col2:
-                if st.button("❌ Reject Recovery"):
-                    result = submit_approval(active_incident_id, False)
-                    if result:
-                        st.session_state.approval_result = result
-                        st.session_state.active_incident_id = None
-                        st.rerun()
-
-        else:
-            st.info("This approval request has already been resolved.")
-
     except requests.RequestException:
-        st.info("No active approval request is available.")
+        approval = None
 
+
+# Display Human Approval only when approval is pending
+if approval and approval.get("approval_status") == "pending":
+
+    st.subheader("🙋 Human Approval")
+
+    st.warning("This incident is waiting for your approval.")
+
+    st.write(f"**Service:** {approval.get('service')}")
+    st.write(f"**Requested action:** {approval.get('action')}")
+
+    col1, col2 = st.columns(2)
+
+    with col1:
+        if st.button("✅ Approve Recovery"):
+            result = submit_approval(active_incident_id, True)
+
+            if result:
+                st.session_state.approval_result = result
+                st.session_state.active_incident_id = None
+                st.rerun()
+
+    with col2:
+        if st.button("❌ Reject Recovery"):
+            result = submit_approval(active_incident_id, False)
+
+            if result:
+                st.session_state.approval_result = result
+                st.session_state.active_incident_id = None
+                st.rerun()
+
+
+# Display approval outcome after a decision
 if st.session_state.approval_result:
+
     approval_result = st.session_state.approval_result
 
     st.subheader("Approval Outcome")
+
     st.success(approval_result.get("message", "Approval decision processed."))
 
     if approval_result.get("recovery"):
