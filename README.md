@@ -14,7 +14,7 @@ Instead of simply reporting that a service has failed, the system follows an inc
 4. Evaluates incident risk.
 5. Recommends an appropriate action.
 6. Requests human approval before recovery actions.
-7. Escalates high-risk incidents through simulated Jira and Slack integrations.
+7. Requests approval before high-risk escalation actions through simulated Jira and Slack integrations.
 
 The goal is to make incident response more consistent, explainable, and safer.
 
@@ -28,12 +28,12 @@ Failure to Action Agent demonstrates how an agent-style system can assist with t
 
 ## 3. Key Features
 
-- **Failure Event Simulation:** Generates failures across multiple application services.
+- **Failure Event Simulation:** Accepts dashboard/API events and includes a dashboard sample-timeout trigger plus a CLI simulator.
 - **Incident Investigation:** Performs simulated service and database health checks.
 - **AI-Assisted Analysis:** Includes a structured failure-analysis module.
 - **Knowledge Retrieval (RAG):** Retrieves relevant SOP documents using ChromaDB and local embeddings.
 - **Risk-Based Decision Engine:** Selects actions based on incident severity and available SOP guidance.
-- **Human-in-the-Loop Approval:** Requires approval before executing simulated recovery actions.
+- **Human-in-the-Loop Approval:** Requires approval for medium-risk recovery while low-risk pre-approved recovery can execute after checks.
 - **Incident Escalation:** Creates simulated Jira tickets and sends simulated Slack alerts.
 - **Incident Lifecycle Management:** Tracks incident status, approval decisions, and action history.
 - **Streamlit Dashboard:** Provides a graphical interface to submit and investigate failure events.
@@ -49,6 +49,7 @@ Failure to Action Agent demonstrates how an agent-style system can assist with t
 | Data validation | Pydantic |
 | Knowledge base | ChromaDB |
 | Local embeddings | all-MiniLM-L6-v2 |
+| Agent orchestration | Custom Python lifecycle and decision logic |
 | AI analysis module | OpenAI API integration |
 | Automated testing | Pytest |
 | HTTP communication | Requests |
@@ -67,19 +68,20 @@ The application follows an agent-style incident-response workflow:
 4. The system checks service and database health.
 5. ChromaDB retrieves relevant SOP guidance.
 6. The decision engine evaluates incident risk and available knowledge.
-7. The system either requests human approval or escalates the incident.
+7. The system requests human approval before recovery or high/critical-risk escalation actions.
 8. The dashboard displays the incident outcome and action history.
 
 ### Risk-Based Safety Rules
 
-| Risk level | Decision | Recovery approval |
+| Risk level | Decision | Human approval |
 |---|---|---|
-| Low | Recommend recovery | Required |
-| Medium | Recommend recovery | Required |
-| High | Escalate incident | Not applicable |
-| Critical | Escalate incident | Not applicable |
+| Low | Execute pre-approved recovery | Not required |
+| Medium | Run checks, then recommend recovery | Required before recovery |
+| High | Request approval before escalation | Required before Jira/Slack actions |
+| Critical | Request approval before escalation | Required before Jira/Slack actions |
 
-High- and critical-risk incidents are not automatically recovered.
+High- and critical-risk incidents are not automatically recovered or escalated.
+Jira ticket and Slack alert actions require explicit human approval.
 
 ## 6. Project Structure
 
@@ -117,6 +119,7 @@ failure-to-action-agent/
 ├── .streamlit/
 │   └── config.toml
 │
+├── .env.example
 ├── .gitignore
 ├── requirements.txt
 └── README.md
@@ -173,6 +176,28 @@ This indexes the SOP documents into the local ChromaDB knowledge base.
 
 The embedding model may need to be downloaded the first time it runs.
 
+### Step 6: Configure AI mode
+
+The default configuration uses the deterministic local decision workflow and
+does not call an AI service:
+
+```powershell
+Copy-Item .env.example .env
+```
+
+To enable OpenAI analysis, set `AI_MODE=openai` and provide `OPENAI_API_KEY`.
+Keep `.env` out of source control.
+
+### Optional: Send a simulated failure from the CLI
+
+With the backend running, use another terminal in the project directory:
+
+```powershell
+python -m simulator.failure_simulator
+```
+
+The simulator selects and submits one of its predefined failure events.
+
 ## 9. Running the Application
 
 The application requires two terminal windows.
@@ -213,18 +238,19 @@ http://localhost:8501
 4. Select the submitted event from the incident investigation dropdown.
 5. Click **Execute Incident Lifecycle**.
 6. Review the agent's decision, retrieved SOP, health checks, and action history.
-7. For low- and medium-risk recovery recommendations, approve or reject the proposed recovery.
-8. For high- and critical-risk incidents, review the escalation details.
+7. For medium-risk recovery recommendations, approve or reject the proposed recovery.
+8. For high- and critical-risk incidents, approve or reject the proposed Jira/Slack escalation. No Jira/Slack action runs before approval.
 
 ## 11. Human Approval and Safety
 
-The prototype implements a human-in-the-loop recovery workflow.
+The prototype implements human approval for medium-risk recovery and high/critical escalation.
 
-- Low- and medium-risk incidents can receive recovery recommendations.
-- Recovery execution requires explicit human approval.
-- Rejected recovery requests are escalated.
-- High- and critical-risk incidents are escalated instead of automatically recovered.
-- Missing SOP guidance results in escalation for human investigation.
+- Low-risk incidents can execute a pre-approved recovery procedure after health checks.
+- Medium-risk incidents can receive recovery recommendations and require explicit human approval.
+- Rejected medium-risk recovery requests are escalated through simulated Jira and Slack actions.
+- High- and critical-risk incidents require explicit approval before Jira/Slack escalation actions.
+- Rejecting a high/critical escalation does not create a ticket or send an alert.
+- Missing SOP guidance results in a human-approval request before escalation.
 
 These controls demonstrate how automation can be balanced with operational safety.
 
@@ -242,7 +268,9 @@ The following actions are simulated:
 
 No real production service is restarted, no real Jira ticket is created, and no real Slack message is sent.
 
-The OpenAI analysis module is included in the project. The current incident decision workflow uses deterministic decision logic and local knowledge retrieval; a live OpenAI API call is not required for the demonstrated workflow.
+Only Jira and Slack simulation tools are present; Microsoft Teams and GitHub integrations are not implemented. The OpenAI analysis module is optional. The default workflow uses deterministic decision logic and local knowledge retrieval and does not require an OpenAI API call.
+
+Incident and approval records are held in memory and are lost when the backend restarts. The dashboard's workflow duration is not a manual-versus-agent response-time comparison; no manual baseline has been measured, so the project makes no time-saving claim.
 
 ## 13. Running Automated Tests
 
@@ -252,7 +280,13 @@ Run the test suite:
 python -m pytest tests -v
 ```
 
-The project has successfully passed 14 automated tests covering:
+Generate a coverage report:
+
+```powershell
+python -m pytest tests --cov=backend --cov=knowledge_base --cov=frontend --cov-report=term-missing
+```
+
+The project currently passes automated tests covering:
 
 - Agent safety decisions
 - Approval requests and resolution
@@ -260,20 +294,11 @@ The project has successfully passed 14 automated tests covering:
 - Backend API behavior
 - Escalation handling
 - Recovery approval and rejection
+- RAG ingestion and retrieval
+- OpenAI analysis with isolated mocks
+- Streamlit dashboard startup
 
-## 14. Future Enhancements
-
-Potential future improvements include:
-
-- Integration with real monitoring platforms.
-- Real Jira and Slack API integrations.
-- Persistent incident storage using a database.
-- Live LLM-based incident analysis.
-- Authentication and role-based approval.
-- More services, failure scenarios, and SOP documents.
-- Production-grade audit logging and observability.
-
-## 15. Project Objective
+## 14. Project Objective
 
 Failure to Action Agent demonstrates how AI-assisted investigation, knowledge retrieval, risk-based decisions, and human approval can work together to improve incident-response workflows.
 

@@ -41,28 +41,40 @@ def decide_next_action(
     # Step 3: High-risk incidents must be escalated
     if risk_level in ["high", "critical"]:
         return {
-            "action": "create_jira_ticket",
+            "action": "request_escalation_approval",
             "reason": (
                 f"Incident risk is {risk_level.upper()}. "
-                "SOP guidance and safety rules require escalation "
-                "before recovery."
+                "Human approval is required before escalation actions "
+                "such as creating a Jira ticket or sending a Slack alert."
             ),
-            "requires_human_approval": False,
+            "requires_human_approval": True,
             "sop_available": sop_available,
         }
 
     # Step 4: Missing SOP requires escalation
     if not sop_available:
         return {
-            "action": "escalate_incident",
+            "action": "request_escalation_approval",
             "reason": (
-                "No relevant SOP was retrieved. " "Human investigation is required."
+                "No relevant SOP was retrieved. "
+                "Human approval is required before escalation actions."
             ),
-            "requires_human_approval": False,
+            "requires_human_approval": True,
             "sop_available": False,
         }
 
     # Step 5: Low/medium-risk incidents can request approved recovery
+    if risk_level == "low":
+        return {
+            "action": "execute_approved_recovery",
+            "reason": (
+                "Health checks completed and relevant SOP knowledge retrieved. "
+                "This low-risk incident has a pre-approved recovery procedure."
+            ),
+            "requires_human_approval": False,
+            "sop_available": True,
+        }
+
     return {
         "action": "recommend_recovery",
         "reason": (
@@ -85,12 +97,12 @@ def decide_from_ai_analysis(analysis, sop_available: bool) -> dict:
     # High or critical incidents must be escalated.
     if risk_level in ["high", "critical"]:
         return {
-            "action": "create_jira_ticket",
+            "action": "request_escalation_approval",
             "reason": (
                 f"AI identified {risk_level.upper()} risk. "
-                "Escalation is required before recovery."
+                "Human approval is required before escalation actions."
             ),
-            "requires_human_approval": False,
+            "requires_human_approval": True,
             "sop_available": sop_available,
             "ai_analysis": analysis.model_dump(),
         }
@@ -98,9 +110,9 @@ def decide_from_ai_analysis(analysis, sop_available: bool) -> dict:
     # Unknown risk levels are not safe for automated decision-making.
     if risk_level not in ["low", "medium"]:
         return {
-            "action": "create_jira_ticket",
-            "reason": "AI returned an unrecognized risk level. Escalation required.",
-            "requires_human_approval": False,
+            "action": "request_escalation_approval",
+            "reason": "AI returned an unrecognized risk level. Human approval is required before escalation.",
+            "requires_human_approval": True,
             "sop_available": sop_available,
             "ai_analysis": analysis.model_dump(),
         }
@@ -108,13 +120,25 @@ def decide_from_ai_analysis(analysis, sop_available: bool) -> dict:
     # Missing SOP or low confidence means investigation is required.
     if not sop_available or confidence < 0.70:
         return {
-            "action": "create_jira_ticket",
+            "action": "request_escalation_approval",
             "reason": (
                 "Relevant SOP is missing or AI confidence is below "
-                "the 0.70 threshold. Human investigation is required."
+                "the 0.70 threshold. Human approval is required before escalation."
+            ),
+            "requires_human_approval": True,
+            "sop_available": sop_available,
+            "ai_analysis": analysis.model_dump(),
+        }
+
+    if risk_level == "low":
+        return {
+            "action": "execute_approved_recovery",
+            "reason": (
+                "AI analysis indicates low risk, relevant SOP knowledge "
+                "is available, and confidence meets the threshold."
             ),
             "requires_human_approval": False,
-            "sop_available": sop_available,
+            "sop_available": True,
             "ai_analysis": analysis.model_dump(),
         }
 

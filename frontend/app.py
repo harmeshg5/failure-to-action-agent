@@ -112,7 +112,6 @@ def clear_failure_success_message():
 st.title("🤖 Failure to Action Agent")
 st.caption("AI-powered incident detection, diagnosis and response")
 
-st.divider()
 
 # ---------------------------------
 # Backend status
@@ -160,47 +159,66 @@ st.divider()
 # Submit a failure event
 # ---------------------------------
 
+
 st.subheader("Submit Failure Event")
 
-with st.form("failure_form"):
+with st.form("failure_form", clear_on_submit=True):
 
-    service_name = st.selectbox(
-        "Service",
-        [
-            "PaymentService",
-            "OrderService",
-            "NotificationService",
-            "InventoryService",
-        ],
-    )
+    # Row 1: Three dropdowns
+    col1, col2, col3 = st.columns(3)
 
-    error_type = st.selectbox(
-        "Error Type",
-        [
-            "DatabaseTimeout",
-            "ServiceUnavailable",
-            "QueueProcessingFailure",
-            "ConnectionError",
-        ],
-    )
+    with col1:
+        service_name = st.selectbox(
+            "Service",
+            [
+                "PaymentService",
+                "OrderService",
+                "NotificationService",
+                "InventoryService",
+            ],
+        )
 
-    severity = st.selectbox(
-        "Severity",
-        ["Low", "Medium", "High", "Critical"],
-    )
+    with col2:
+        error_type = st.selectbox(
+            "Error Type",
+            [
+                "DatabaseTimeout",
+                "ServiceUnavailable",
+                "QueueProcessingFailure",
+                "ConnectionError",
+            ],
+        )
 
+    with col3:
+        severity = st.selectbox(
+            "Severity",
+            ["Low", "Medium", "High", "Critical"],
+        )
+
+    # Row 2: Full-width description
     message = st.text_area(
         "Failure Description",
         placeholder="Describe the failure...",
+        height=100,
     )
 
-    submitted = st.form_submit_button("Submit Failure")
+    # Row 3: Submit button and success message
+    button_col, message_col = st.columns([1, 5])
+
+    with button_col:
+        submitted = st.form_submit_button(
+            "🚀 Submit Failure",
+            type="primary",
+            use_container_width=True,
+        )
 
     if submitted:
         if not message.strip():
             st.warning("Please enter a failure description.")
+
         elif not health:
             st.error("Backend is unavailable.")
+
         else:
             payload = {
                 "event_id": str(uuid4()),
@@ -218,11 +236,63 @@ with st.form("failure_form"):
                     f"Failure event submitted successfully! "
                     f"Service: {service_name} | Severity: {severity}"
                 )
-                st.rerun()
 
-st.divider()
-if st.session_state.failure_success_message:
-    st.success(st.session_state.failure_success_message)
+                if st.session_state.failure_success_message:
+                    st.toast(
+                        st.session_state.failure_success_message,
+                        icon="✅",
+                    )
+                st.rerun()
+    st.session_state.failure_success_message = None
+
+
+st.markdown(
+    """
+    <style>
+    div.stButton > button[kind="secondary"] {
+        border: 1px solid #8B5CF6;
+        color: #C4B5FD;
+            background-color: #2E1065;
+                border-radius: 10px;
+                font-weight: 600;
+                padding: 0.55rem 1rem;
+                transition: all 0.2s ease;
+            }
+
+            div.stButton > button[kind="secondary"]:hover {
+                background-color: #6D28D9;
+                    color: white;
+                    border-color: #A78BFA;
+                    }
+                    </style>
+                    """,
+    unsafe_allow_html=True,
+)
+
+if st.button(
+    "▶ Run Demo: PaymentService Database Timeout",
+    use_container_width=False,
+):
+    if not health:
+        st.error("Backend is unavailable.")
+    else:
+        payload = {
+            "event_id": str(uuid4()),
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "service_name": "PaymentService",
+            "error_type": "DatabaseTimeout",
+            "message": (
+                "Database connection pool timeout. "
+                "Payment requests are failing with HTTP 503."
+            ),
+            "severity": "High",
+        }
+        result = submit_failure(payload)
+        if result:
+            st.session_state.failure_success_message = (
+                "Sample PaymentService database timeout submitted."
+            )
+            st.rerun()
 
 # ---------------------------------
 # Execute incident lifecycle
@@ -296,11 +366,15 @@ if failures:
 
             st.markdown("### Incident Overview")
 
-            col1, col2, col3 = st.columns(3)
+            col1, col2, col3, col4 = st.columns(4)
 
             col1.metric("Service", service)
             col2.metric("Risk Level", risk.upper())
             col3.metric("Incident Status", status)
+            col4.metric(
+                "Workflow Duration",
+                f"{incident_result.get('agent_analysis_duration_ms', 0):.2f} ms",
+            )
 
             st.caption(f"Incident ID: {incident_id}")
 
@@ -421,6 +495,16 @@ if failures:
                         title = "🔄 Service Restart"
                         details = action.get("message", "")
 
+                    elif tool == "openai_failure_analysis":
+                        title = "🧠 OpenAI Failure Analysis"
+                        analysis = action.get("result", {})
+                        details = (
+                            f"Root Cause: {analysis.get('root_cause', 'N/A')}\n\n"
+                            f"Suggested Action: {analysis.get('suggested_action', 'N/A')}\n\n"
+                            f"Risk: {analysis.get('risk_level', 'N/A')}\n\n"
+                            f"Confidence: {analysis.get('confidence', 'N/A')}"
+                        )
+
                     else:
                         title = tool
                         details = str(action)
@@ -462,12 +546,21 @@ if approval and approval.get("approval_status") == "pending":
     st.warning("This incident is waiting for your approval.")
 
     st.write(f"**Service:** {approval.get('service')}")
-    st.write(f"**Requested action:** {approval.get('action')}")
+    requested_action = approval.get("action")
+    if requested_action == "escalate_incident":
+        st.write("**Requested action:** Approve Jira and Slack escalation")
+    else:
+        st.write("**Requested action:** Approve or reject service recovery")
 
     col1, col2 = st.columns(2)
 
     with col1:
-        if st.button("✅ Approve Recovery"):
+        approval_label = (
+            "✅ Approve Escalation"
+            if approval.get("action") == "escalate_incident"
+            else "✅ Approve Recovery"
+        )
+        if st.button(approval_label):
             result = submit_approval(active_incident_id, True)
 
             if result:
@@ -476,7 +569,12 @@ if approval and approval.get("approval_status") == "pending":
                 st.rerun()
 
     with col2:
-        if st.button("❌ Reject Recovery"):
+        rejection_label = (
+            "❌ Reject Escalation"
+            if approval.get("action") == "escalate_incident"
+            else "❌ Reject Recovery"
+        )
+        if st.button(rejection_label):
             result = submit_approval(active_incident_id, False)
 
             if result:

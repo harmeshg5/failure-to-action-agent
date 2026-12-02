@@ -2,6 +2,7 @@ from pathlib import Path
 
 import chromadb
 from chromadb.utils.embedding_functions import DefaultEmbeddingFunction
+import re
 
 # Find project root
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -41,9 +42,30 @@ def retrieve_knowledge(query: str, top_k: int = 3) -> list[dict]:
     metadatas = results["metadatas"][0]
     distances = results["distances"][0]
 
+    query_terms = {
+        term
+        for term in re.findall(r"[a-z0-9]+", query.lower())
+        if len(term) >= 4
+    }
+    stop_terms = {
+        "about", "after", "before", "cannot", "check", "failure",
+        "failing", "issue", "problem", "requests", "service",
+        "system", "timeout", "unknown",
+    }
+    query_terms -= stop_terms
+
     for document, metadata, distance in zip(
         documents, metadatas, distances
     ):
+        if query_terms:
+            searchable = (
+                str(document).lower()
+                + " "
+                + str(metadata.get("source", "")).lower()
+            )
+            if not any(term in searchable for term in query_terms):
+                continue
+
         retrieved_documents.append({
             "document": document,
             "source": metadata["source"],

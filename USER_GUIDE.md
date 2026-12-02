@@ -5,6 +5,13 @@ This guide explains how to start and use the Failure to Action Agent application
 
 No programming knowledge is required to use the dashboard once the application has been installed and configured.
 
+For a new installation, first follow the Python environment, dependency, and
+`.env` setup instructions in the README. Then prepare the local knowledge base:
+
+```powershell
+python -m knowledge_base.ingest
+```
+
 ---
 
 ## 1. What Do You Need?
@@ -150,6 +157,18 @@ Click **Submit Failure** to register the event.
 
 A success message confirms that the backend received the event.
 
+You can also click **Trigger Sample Database Timeout** to submit a predefined
+PaymentService HTTP 503/database timeout event.
+
+Alternatively, with the backend running, open a project terminal and run:
+
+```powershell
+python -m simulator.failure_simulator
+```
+
+This submits one randomly selected event from the simulator's predefined
+scenarios.
+
 ### Recent Failure Events
 
 Displays previously submitted failure events.
@@ -168,11 +187,25 @@ The agent will investigate the incident and display:
 - Risk level
 - Failure description
 - Agent decision
-- Retrieved SOP
+- Retrieved SOP source
 - Completed health checks
 - Action history
+- Total incident-workflow duration (not a manual-versus-agent comparison)
 
-## 6. How to Demonstrate a Critical Incident
+## 6. How to Demonstrate a Low-Risk Pre-Approved Recovery
+
+Example: OrderService service unavailable.
+
+1. Submit an `OrderService` failure with severity `Low`.
+2. Execute the incident lifecycle.
+3. The agent completes service/database health checks and retrieves the SOP.
+4. Because the incident is low risk and has pre-approved recovery guidance,
+   the agent executes a simulated restart.
+5. The dashboard displays a post-recovery health check and `RECOVERED` status.
+
+No human approval is requested for this low-risk path.
+
+## 7. How to Demonstrate a Critical Incident
 
 Example: PaymentService database timeout.
 
@@ -187,18 +220,18 @@ Example: PaymentService database timeout.
 
 ### Expected Result
 
-The agent investigates the failure, retrieves the relevant SOP, and escalates the incident.
+The agent investigates the failure, retrieves the relevant SOP, completes the
+health checks, and displays an approval request.
 
-The dashboard displays:
+The incident status becomes `PENDING_APPROVAL`. In the Human Approval section:
 
-- ESCALATED incident status.
-- Agent decision to create a Jira ticket.
-- Simulated Jira ticket details.
-- Simulated Slack alert.
+- Select **Approve Escalation** to approve the proposed Jira/Slack escalation.
+- Select **Reject Escalation** to reject the escalation. The incident is marked
+  rejected; no Jira ticket or Slack alert is sent.
 
-No automatic recovery is performed for high- or critical-risk incidents.
+No Jira ticket or Slack alert is sent before this approval decision.
 
-## 7. How to Demonstrate Human-Approved Recovery
+## 8. How to Demonstrate Human-Approved Recovery
 
 Example: NotificationService queue processing failure.
 
@@ -233,19 +266,19 @@ Alternatively, click **Reject Recovery**.
 
 The incident is escalated with a simulated Jira ticket and Slack notification.
 
-## 8. Understanding Incident Statuses
+## 9. Understanding Incident Statuses
 
 | Status | Meaning |
 |---|---|
 | NEW | Incident has been created. |
 | ANALYZING | Agent is investigating the failure. |
-| PENDING_APPROVAL | Waiting for human recovery approval. |
-| APPROVED | Human has approved the recovery action. |
-| REJECTED | Human has rejected the recovery action. |
+| PENDING_APPROVAL | Waiting for approval of recovery or high/critical escalation. |
+| APPROVED | Human approved the requested recovery or escalation action. |
+| REJECTED | Human rejected the request. Rejected recovery is escalated; rejected high/critical escalation sends no ticket or alert. |
 | RECOVERED | Simulated recovery has completed. |
 | ESCALATED | Incident has been escalated for further investigation. |
 
-## 9. How to Stop the Application
+## 10. How to Stop the Application
 
 When you finish the demonstration:
 
@@ -258,7 +291,7 @@ Both application processes will stop.
 
 You can close the browser after stopping the application.
 
-## 10. Troubleshooting
+## 11. Troubleshooting
 
 ### Problem: Dashboard says Backend Unavailable
 
@@ -296,15 +329,18 @@ python -m knowledge_base.ingest
 
 Wait for document indexing to complete, then restart the backend.
 
-## 11. Important Notes
+## 12. Important Notes
 
 - This is a hackathon prototype.
 - Failure events and health checks are simulated.
 - Service restart actions are simulated.
 - Jira tickets and Slack alerts are simulated.
+- Microsoft Teams and GitHub integrations are not implemented.
 - No actual production service is restarted.
 - No real Jira ticket or Slack notification is created.
-- The demonstrated incident decision workflow can run without a live OpenAI API call.
+- The default deterministic workflow runs without a live OpenAI API call. OpenAI mode requires a configured API key.
+- Incident and approval records are in memory and are cleared when the backend restarts.
+- The displayed workflow duration is not a measured comparison with manual response time; no time-saving claim is made.
 
 ---
 

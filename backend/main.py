@@ -12,6 +12,7 @@ from backend.agent_tools import (
     restart_service,
     create_jira_ticket,
     send_slack_alert,
+    check_service_health,
 )
 
 
@@ -99,7 +100,6 @@ def execute_incident(request: ExecuteIncidentRequest):
     # Execute the existing agent lifecycle
     result = execute_incident_lifecycle(
         incident,
-        approved=request.approved,
     )
 
     return {
@@ -154,18 +154,71 @@ def submit_incident_approval(
     # Execute recovery only after explicit approval.
     if decision.approved:
 
+        if approval["action"] == "escalate_incident":
+            from backend.incident_manager import update_incident_status
+
+            ticket = create_jira_ticket(
+                service_name=approval["service"],
+                failure_type="HumanApprovedEscalation",
+                description="Human operator approved escalation for a high/critical-risk incident.",
+            )
+            alert = send_slack_alert(
+                service_name=approval["service"],
+                message=(
+                    f"Human-approved escalation for incident {incident_id}. "
+                    f"Ticket: {ticket['ticket_id']}"
+                ),
+            )
+            update_incident_status(
+                incident_id,
+                "ESCALATED",
+                "Human approved escalation. Jira ticket and Slack alert sent.",
+            )
+            return {
+                "status": "success",
+                "message": "Escalation approved and completed.",
+                "approval": result,
+                "ticket": ticket,
+                "alert": alert,
+            }
+
         recovery = restart_service(
             approval["service"],
             approved=True,
         )
 
-        if recovery.get("status") == "simulated":
+        health = check_service_health(
+            approval["service"],
+            post_recovery=True,
+        )
+
+        if recovery.get("status") == "simulated" and health.get("status") == "healthy":
             from backend.incident_manager import update_incident_status
 
             update_incident_status(
                 incident_id,
                 "RECOVERED",
-                "Approved simulated recovery completed.",
+                "Approved simulated recovery completed and post-recovery health passed.",
+            )
+        elif health.get("status") != "healthy":
+            from backend.incident_manager import update_incident_status
+
+            ticket = create_jira_ticket(
+                service_name=approval["service"],
+                failure_type="PostRecoveryHealthFailure",
+                description="Post-recovery health check failed.",
+            )
+            send_slack_alert(
+                service_name=approval["service"],
+                message=(
+                    f"Incident {incident_id} failed post-recovery health check. "
+                    f"Ticket: {ticket['ticket_id']}"
+                ),
+            )
+            update_incident_status(
+                incident_id,
+                "ESCALATED",
+                "Post-recovery health check failed; incident escalated.",
             )
 
         return {
@@ -173,9 +226,26 @@ def submit_incident_approval(
             "message": "Approval granted. Simulated recovery executed.",
             "approval": result,
             "recovery": recovery,
+            "health_check": health,
         }
 
-    # Rejection: escalate instead.
+    # A rejected recovery is escalated according to the recovery workflow.
+    # A rejected high-risk escalation must not trigger those same actions.
+    if approval["action"] == "escalate_incident":
+        from backend.incident_manager import update_incident_status
+
+        update_incident_status(
+            incident_id,
+            "REJECTED",
+            "Human rejected the proposed escalation. No Jira ticket or Slack alert was sent.",
+        )
+        return {
+            "status": "success",
+            "message": "Escalation rejected. No escalation actions were taken.",
+            "approval": result,
+        }
+
+    # Recovery rejection: escalate instead.
     ticket = create_jira_ticket(
         service_name=approval["service"],
         failure_type="RecoveryRejected",

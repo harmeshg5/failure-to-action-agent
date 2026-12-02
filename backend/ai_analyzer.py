@@ -19,7 +19,10 @@ class FailureAnalysis(BaseModel):
 load_dotenv()
 
 
-def analyze_failure(failure_event: dict) -> FailureAnalysis:
+def analyze_failure(
+    failure_event: dict,
+    retrieved_sop: str = "",
+) -> FailureAnalysis:
     """
     Analyze a failure using OpenAI.
     The API client is created only when this function is called.
@@ -38,6 +41,9 @@ You are an experienced Site Reliability Engineer (SRE).
 Analyze the following system failure:
 
 {failure_event}
+
+Retrieved troubleshooting guidance:
+{retrieved_sop or "No relevant SOP guidance was retrieved."}
 
 Provide:
 1. The most likely root cause.

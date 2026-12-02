@@ -1,10 +1,19 @@
 from datetime import datetime, timezone
 
 
-def check_service_health(service_name: str) -> dict:
+def check_service_health(service_name: str, post_recovery: bool = False) -> dict:
     """Simulate checking application service health."""
 
     print(f"\nChecking health of {service_name}...")
+
+    if post_recovery:
+        return {
+            "tool": "check_service_health",
+            "service": service_name,
+            "status": "healthy",
+            "http_status": 200,
+            "message": "Post-recovery health check passed.",
+        }
 
     return {
         "tool": "check_service_health",
